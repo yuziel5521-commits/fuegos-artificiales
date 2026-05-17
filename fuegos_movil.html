@@ -1,0 +1,258 @@
+
+<style>
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+#app { display:flex; height:560px; position:relative; overflow:hidden; background:#010614; }
+#canvas { flex:1; cursor:crosshair; display:block; touch-action:none; }
+
+#toggle-btn {
+  position:absolute; top:12px; right:12px; z-index:20;
+  background:rgba(255,255,255,0.15); border:0.5px solid rgba(255,255,255,0.3);
+  color:#fff; border-radius:10px; padding:10px 14px; cursor:pointer;
+  font-size:14px; font-family:sans-serif; display:flex; align-items:center; gap:7px;
+  min-height:44px;
+}
+
+#panel {
+  width:220px; background:rgba(6,4,18,0.98); border-left:0.5px solid rgba(255,255,255,0.12);
+  padding:16px 14px 24px; display:flex; flex-direction:column; gap:16px;
+  transition:transform 0.3s ease; z-index:10; overflow-y:auto;
+  position:absolute; right:0; top:0; height:100%;
+}
+#panel.hidden { transform:translateX(100%); }
+
+.panel-title { font-size:13px; color:rgba(255,255,255,0.8); font-family:sans-serif; font-weight:500; margin-bottom:6px; }
+
+.color-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+.color-swatch {
+  width:100%; aspect-ratio:1; border-radius:8px; cursor:pointer;
+  border:2.5px solid transparent; transition:border-color 0.15s;
+  min-height:36px;
+}
+.color-swatch.active { border-color:#fff; }
+
+.shape-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:7px; }
+.shape-btn {
+  padding:10px 4px; border-radius:10px; border:0.5px solid rgba(255,255,255,0.15);
+  background:rgba(255,255,255,0.05); color:rgba(255,255,255,0.7);
+  font-size:12px; font-family:sans-serif; cursor:pointer; text-align:center;
+  display:flex; flex-direction:column; align-items:center; gap:5px;
+  min-height:56px;
+}
+.shape-btn.active { background:rgba(255,255,255,0.2); border-color:rgba(255,255,255,0.5); color:#fff; }
+.shape-icon { font-size:20px; }
+
+.hint { font-size:12px; color:rgba(255,255,255,0.25); font-family:sans-serif; text-align:center; }
+</style>
+
+<div id="app">
+  <canvas id="canvas"></canvas>
+  <button id="toggle-btn">
+    <i class="ti ti-settings" style="font-size:18px" aria-hidden="true"></i>
+    <span id="btn-label">Opciones</span>
+  </button>
+  <div id="panel">
+    <div>
+      <div class="panel-title">Color</div>
+      <div class="color-grid" id="color-grid"></div>
+    </div>
+    <div>
+      <div class="panel-title">Forma</div>
+      <div class="shape-grid" id="shape-grid"></div>
+    </div>
+    <div class="hint">Toca el cielo para lanzar</div>
+  </div>
+</div>
+
+<script>
+const cv = document.getElementById('canvas');
+const cx = cv.getContext('2d');
+const panel = document.getElementById('panel');
+const toggleBtn = document.getElementById('toggle-btn');
+const btnLabel = document.getElementById('btn-label');
+
+function resize() {
+  cv.width = cv.offsetWidth;
+  cv.height = cv.offsetHeight;
+  initStars();
+}
+
+let panelOpen = false;
+toggleBtn.addEventListener('click', () => {
+  panelOpen = !panelOpen;
+  panel.classList.toggle('hidden', !panelOpen);
+  btnLabel.textContent = panelOpen ? 'Cerrar' : 'Opciones';
+  setTimeout(resize, 320);
+});
+panel.classList.add('hidden');
+
+const PALETTES = {
+  aleatorio: null,
+  rojo:    ['#ff4444','#ff8888','#ffbbbb','#ff2222'],
+  naranja: ['#ff8800','#ffaa44','#ffcc88','#ffdd00'],
+  dorado:  ['#ffd700','#ffe55c','#fff0a0','#ffbb00'],
+  verde:   ['#44ff88','#88ffcc','#00ff66','#aaffdd'],
+  azul:    ['#44aaff','#88ccff','#aaddff','#0088ff'],
+  morado:  ['#cc44ff','#ee88ff','#dd55ff','#aa00ff'],
+  rosa:    ['#ff44cc','#ff88ee','#ff99dd','#ff00aa'],
+  blanco:  ['#ffffff','#eeeeff','#ddeeff','#ccddff'],
+};
+
+const SWATCH_COLORS = {
+  aleatorio:'conic-gradient(#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)',
+  rojo:'#ff4444', naranja:'#ff8800', dorado:'#ffd700',
+  verde:'#44ff88', azul:'#44aaff', morado:'#cc44ff',
+  rosa:'#ff44cc', blanco:'#ffffff',
+};
+
+const SHAPES = {
+  explosion:{ label:'Explosión', icon:'💥' },
+  estrella: { label:'Estrella',  icon:'⭐' },
+  anillo:   { label:'Anillo',    icon:'⭕' },
+  lluvia:   { label:'Lluvia',    icon:'🌧' },
+  espiral:  { label:'Espiral',   icon:'🌀' },
+  doble:    { label:'Doble',     icon:'✨' },
+};
+
+let selColor = 'aleatorio', selShape = 'explosion';
+
+const colorGrid = document.getElementById('color-grid');
+Object.entries(SWATCH_COLORS).forEach(([key, val]) => {
+  const sw = document.createElement('div');
+  sw.className = 'color-swatch' + (key === selColor ? ' active' : '');
+  sw.style.background = val;
+  sw.addEventListener('click', () => {
+    selColor = key;
+    colorGrid.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+    sw.classList.add('active');
+  });
+  colorGrid.appendChild(sw);
+});
+
+const shapeGrid = document.getElementById('shape-grid');
+Object.entries(SHAPES).forEach(([key, val]) => {
+  const btn = document.createElement('button');
+  btn.className = 'shape-btn' + (key === selShape ? ' active' : '');
+  btn.innerHTML = `<span class="shape-icon">${val.icon}</span><span>${val.label}</span>`;
+  btn.addEventListener('click', () => {
+    selShape = key;
+    shapeGrid.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  });
+  shapeGrid.appendChild(btn);
+});
+
+const ALL_PALETTES = [
+  ['#ff4444','#ff8888','#ffbbbb'],['#ffaa00','#ffcc44','#ffeeaa'],
+  ['#44aaff','#88ccff','#cceeff'],['#44ff88','#88ffcc','#ccffee'],
+  ['#cc44ff','#ee88ff','#ffccff'],['#ff44cc','#ff88ee','#ffccff'],
+  ['#ffffff','#eeeeee','#cccccc'],['#ffd700','#ffe55c','#fff0a0'],
+];
+
+function getPalette() {
+  if (selColor === 'aleatorio') return ALL_PALETTES[Math.floor(Math.random()*ALL_PALETTES.length)];
+  return PALETTES[selColor] || ALL_PALETTES[0];
+}
+
+let rockets = [], sparks = [], stars = [];
+
+function initStars() {
+  stars = [];
+  for (let i = 0; i < 90; i++)
+    stars.push({ x:Math.random()*cv.width, y:Math.random()*cv.height*0.8, r:Math.random()*1.2+0.2, p:Math.random()*6.28 });
+}
+
+function addSpark(x, y, pal, angle, spd, decay) {
+  const s = { x, y, vx:Math.cos(angle)*spd, vy:Math.sin(angle)*spd, life:1, decay, size:Math.random()*2.5+0.8, col:pal[Math.floor(Math.random()*pal.length)], grav:0.07+Math.random()*0.05 };
+  sparks.push(s); return s;
+}
+
+function boom(x, y, pal, shape) {
+  if (shape === 'explosion') {
+    for (let i = 0; i < 130; i++) addSpark(x,y,pal,Math.random()*6.28,Math.random()*8+1,0.07+Math.random()*0.05);
+  } else if (shape === 'estrella') {
+    for (let a = 0; a < 8; a++) { const ang=(a/8)*Math.PI*2; for (let j=0;j<15;j++) addSpark(x,y,pal,ang+(Math.random()-0.5)*0.18,5+j*0.6+Math.random(),0.008+Math.random()*0.01); }
+  } else if (shape === 'anillo') {
+    for (let i=0;i<100;i++) addSpark(x,y,pal,(i/100)*Math.PI*2,7+Math.random()*1.5,0.01+Math.random()*0.008);
+  } else if (shape === 'lluvia') {
+    for (let i=0;i<100;i++) { const s=addSpark(x,y,pal,-Math.PI/2+(Math.random()-0.5)*Math.PI*0.9,Math.random()*9+2,0.008+Math.random()*0.012); s.grav=0.15+Math.random()*0.08; }
+  } else if (shape === 'espiral') {
+    for (let i=0;i<120;i++) addSpark(x,y,pal,(i/120)*Math.PI*6,2+(i/120)*7,0.009+Math.random()*0.01);
+  } else if (shape === 'doble') {
+    for (let ring=0;ring<2;ring++) { const spd=ring===0?4:9; for(let i=0;i<60;i++) addSpark(x,y,pal,(i/60)*Math.PI*2,spd+Math.random(),0.009+Math.random()*0.01); }
+  }
+}
+
+function fireAt(tx, ty, shape, pal) {
+  rockets.push({ x:tx+(Math.random()-0.5)*40, y:cv.height, tx, ty, pal, shape, trail:[] });
+}
+
+function launch(x, y) {
+  const pal = getPalette(), shape = selShape;
+  fireAt(x, y, shape, pal);
+  if (Math.random() > 0.5) setTimeout(()=>fireAt(x+(Math.random()-0.5)*60,y+(Math.random()-0.5)*40,shape,pal),220);
+}
+
+function getPos(e, r) {
+  return { x:(e.clientX-r.left)*(cv.width/r.width), y:(e.clientY-r.top)*(cv.height/r.height) };
+}
+
+cv.addEventListener('click', e => { const r=cv.getBoundingClientRect(); const p=getPos(e,r); launch(p.x,p.y); });
+
+cv.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect();
+  for (const t of e.changedTouches) {
+    const x=(t.clientX-r.left)*(cv.width/r.width);
+    const y=(t.clientY-r.top)*(cv.height/r.height);
+    launch(x, y);
+  }
+}, { passive:false });
+
+setInterval(() => {
+  fireAt(cv.width*0.1+Math.random()*cv.width*0.8, cv.height*0.06+Math.random()*cv.height*0.38, selShape, getPalette());
+}, 3500);
+
+function drawHorizon() {
+  cx.fillStyle='#06040e'; cx.fillRect(0,cv.height*0.87,cv.width,cv.height*0.13);
+  const bx=[0,50,85,135,165,230,270,325,365,410,455,500,545,590,630,660];
+  const bh=[50,30,65,40,72,58,45,62,38,70,52,44,68,35,55,48];
+  for(let i=0;i<bx.length;i++){cx.fillStyle='#050310';cx.fillRect(bx[i],cv.height*0.87-bh[i],36,bh[i]);}
+}
+
+function loop() {
+  cx.clearRect(0,0,cv.width,cv.height);
+  const bg=cx.createLinearGradient(0,0,0,cv.height);
+  bg.addColorStop(0,'#010614'); bg.addColorStop(1,'#0d0520');
+  cx.fillStyle=bg; cx.fillRect(0,0,cv.width,cv.height);
+
+  for(const s of stars){ s.p+=0.008; cx.beginPath(); cx.arc(s.x,s.y,s.r,0,6.28); cx.fillStyle=`rgba(255,255,255,${0.3+0.35*Math.sin(s.p)})`; cx.fill(); }
+
+  for(let i=rockets.length-1;i>=0;i--){
+    const rk=rockets[i];
+    rk.trail.push({x:rk.x,y:rk.y}); if(rk.trail.length>12) rk.trail.shift();
+    const dx=rk.tx-rk.x,dy=rk.ty-rk.y,dist=Math.sqrt(dx*dx+dy*dy);
+    if(dist<8){boom(rk.x,rk.y,rk.pal,rk.shape);rockets.splice(i,1);continue;}
+    const spd=Math.min(14,dist*0.18); rk.x+=(dx/dist)*spd; rk.y+=(dy/dist)*spd;
+    for(let j=0;j<rk.trail.length;j++){cx.beginPath();cx.arc(rk.trail[j].x,rk.trail[j].y,1.8,0,6.28);cx.fillStyle=`rgba(255,200,80,${(j/rk.trail.length)*0.7})`;cx.fill();}
+    cx.beginPath();cx.arc(rk.x,rk.y,3,0,6.28);cx.fillStyle='#fff';cx.fill();
+  }
+
+  for(let i=sparks.length-1;i>=0;i--){
+    const s=sparks[i];
+    s.x+=s.vx;s.y+=s.vy;s.vy+=s.grav;s.vx*=0.97;s.life-=s.decay;
+    if(s.life<=0){sparks.splice(i,1);continue;}
+    cx.beginPath();cx.arc(s.x,s.y,s.size*s.life,0,6.28);
+    cx.fillStyle=s.col+Math.floor(s.life*255).toString(16).padStart(2,'0');cx.fill();
+    if(s.life>0.45){cx.beginPath();cx.arc(s.x,s.y,s.size*0.35,0,6.28);cx.fillStyle=`rgba(255,255,255,${s.life*0.55})`;cx.fill();}
+  }
+
+  drawHorizon();
+  requestAnimationFrame(loop);
+}
+
+resize();
+window.addEventListener('resize', resize);
+setTimeout(()=>fireAt(cv.width*0.35,cv.height*0.25,'explosion',ALL_PALETTES[0]),300);
+setTimeout(()=>fireAt(cv.width*0.65,cv.height*0.2,'estrella',ALL_PALETTES[6]),900);
+requestAnimationFrame(loop);
+</script>
